@@ -175,6 +175,25 @@ function detectCodeLanguage(source) {
 // Mobile helpers
 const MOBILE_QUERY = '(max-width: 639px)'
 
+// True on phones/tablets where the on-screen keyboard exists.
+const IS_TOUCH =
+  typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
+
+// Switch Monaco between "view only" (no keyboard) and "editing" (keyboard allowed).
+// inputmode="none" is a second safeguard so focus alone never raises the keyboard.
+function applyEditMode(editor, editing) {
+  editor.updateOptions({ readOnly: !editing, domReadOnly: !editing })
+
+  const textarea = editor.getDomNode()?.querySelector('textarea')
+  if (!textarea) return
+
+  if (editing) {
+    textarea.removeAttribute('inputmode')
+  } else {
+    textarea.setAttribute('inputmode', 'none')
+  }
+}
+
 function useIsMobile() {
   const [isMobile, setIsMobile] = useState(
     () => window.matchMedia(MOBILE_QUERY).matches
@@ -221,10 +240,13 @@ function Room() {
   const [manualLanguage, setManualLanguage] = useState('javascript')
   const [indentSize, setIndentSize] = useState(2)
 
-  // Locked by default on touch devices so scrolling never opens the keyboard.
-  const [editLocked, setEditLocked] = useState(
-    () => window.matchMedia('(pointer: coarse)').matches
-  )
+  // On touch devices the editor starts in view-only mode. A real tap turns
+  // editing on (keyboard opens); scrolling or selecting never does.
+  const [touchEditing, setTouchEditing] = useState(false)
+  const editorRef = useRef(null)
+  const touchEditingRef = useRef(false)
+  const readingModeRef = useRef(false)
+  const blurLockedAt = useRef(0)
   // Line numbers are off by default on small screens.
   const [showLineNumbers, setShowLineNumbers] = useState(
     () => !window.matchMedia(MOBILE_QUERY).matches
@@ -264,9 +286,85 @@ function Room() {
   const isLoaded = useRef(false)
   const statusTimer = useRef(null)
 
-  // The editor is read-only when locked, and always on mobile in reading mode
-  // (the lock button is not reachable there).
-  const editorReadOnly = editLocked || (readingMode && isMobile)
+  // Touch devices: read-only unless a tap switched editing on. Desktop: always editable.
+  const editorReadOnly = IS_TOUCH && (!touchEditing || readingMode)
+
+
+  const enableTouchEditing = () => {
+    const editor = editorRef.current
+    if (!IS_TOUCH || !editor) return
+
+    touchEditingRef.current = true
+    setTouchEditing(true)
+    applyEditMode(editor, true)
+    editor.focus()
+  }
+
+  const lockTouchEditing = () => {
+    const editor = editorRef.current
+
+    touchEditingRef.current = false
+    setTouchEditing(false)
+
+    if (editor) applyEditMode(editor, false)
+    if (document.activeElement && document.activeElement.blur) {
+      document.activeElement.blur()
+    }
+  }
+
+  // Attach tap detection to the editor. Only a short, non-moving single-finger
+  // touch counts as a tap, so scrolling and long-press selection are ignored.
+  const handleEditorMount = (editor) => {
+    editorRef.current = editor
+    if (!IS_TOUCH) return
+
+    applyEditMode(editor, touchEditingRef.current)
+
+    const node = editor.getDomNode()
+    let start = null
+
+    const onTouchStart = (event) => {
+      if (event.touches.length !== 1) {
+        start = null
+        return
+      }
+      const touch = event.touches[0]
+      start = { x: touch.clientX, y: touch.clientY, time: Date.now(), moved: false }
+    }
+
+    const onTouchMove = (event) => {
+      if (!start) return
+      const touch = event.touches[0]
+      if (Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10) {
+        start.moved = true
+      }
+    }
+
+    const onTouchEnd = () => {
+      if (!start) return
+      const isTap = !start.moved && Date.now() - start.time < 350
+      start = null
+
+      if (isTap && !touchEditingRef.current && !readingModeRef.current) {
+        enableTouchEditing()
+      }
+    }
+
+    if (node) {
+      node.addEventListener('touchstart', onTouchStart, { passive: true })
+      node.addEventListener('touchmove', onTouchMove, { passive: true })
+      node.addEventListener('touchend', onTouchEnd, { passive: true })
+    }
+
+    // Leaving the editor (keyboard dismissed, tapped elsewhere) goes back to view-only.
+    editor.onDidBlurEditorText(() => {
+      if (!touchEditingRef.current) return
+      blurLockedAt.current = Date.now()
+      touchEditingRef.current = false
+      setTouchEditing(false)
+      applyEditMode(editor, false)
+    })
+  }
 
 
   // Create spotlight gradient
@@ -740,6 +838,13 @@ function Room() {
   }, [showTorchSettings])
 
 
+  // Keep reading-mode ref current and leave editing when reading starts.
+  useEffect(() => {
+    readingModeRef.current = readingMode
+    if (readingMode && touchEditingRef.current) lockTouchEditing()
+  }, [readingMode])
+
+
   // Clean up timer
   useEffect(() => {
     return () => {
@@ -861,23 +966,11 @@ function Room() {
           {languageMode === 'manual' && (
             <span className="text-[10px] text-amber-400">Manual</span>
           )}
-          <button
-            onClick={() => setShowLineNumbers((previous) => !previous)}
-            className={`ml-auto flex h-7 w-7 items-center justify-center rounded-md border text-zinc-400 ${
-              showLineNumbers
-                ? 'border-violet-500/40 bg-violet-500/15 text-violet-300'
-                : 'border-white/10'
-            }`}
-            title={showLineNumbers ? 'Hide line numbers' : 'Show line numbers'}
-            aria-label="Toggle line numbers"
-          >
-            <Hash size={14} />
-          </button>
           <select
             aria-label="Indentation size"
             value={indentSize}
             onChange={(event) => setIndentSize(Number(event.target.value))}
-            className="rounded-md border border-white/10 bg-zinc-900 px-2 py-1.5 text-[11px] text-zinc-400 outline-none focus:border-violet-500/50"
+            className="ml-auto rounded-md border border-white/10 bg-zinc-900 px-2 py-1.5 text-[11px] text-zinc-400 outline-none focus:border-violet-500/50"
             title="Indentation size used when formatting"
           >
             <option value={2} className="bg-[#18181b]">2 spaces</option>
@@ -901,10 +994,11 @@ function Room() {
               language={activeLanguage}
               value={content}
               onChange={(value) => setContent(value ?? '')}
+              onMount={handleEditorMount}
               options={{
                 readOnly: editorReadOnly,
                 domReadOnly: editorReadOnly,
-                readOnlyMessage: { value: 'Tap the pencil icon to edit' },
+                readOnlyMessage: { value: 'Tap the code to start editing' },
                 minimap: { enabled: false },
                 fontSize: editorFontSize,
                 lineHeight: editorLineHeight,
@@ -939,18 +1033,41 @@ function Room() {
             aria-label="Editor actions"
             className="z-20 flex w-10 shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-l border-white/[0.07] bg-[#0d0d10] py-2 sm:w-12 sm:gap-2 sm:py-3"
           >
-            <button
-              onClick={() => setEditLocked((previous) => !previous)}
-              className={`${iconButton} ${
-                editLocked ? '' : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
-              }`}
-              title={editLocked ? 'Tap to enable editing' : 'Editing on (tap to lock)'}
-              aria-label="Toggle edit lock"
-            >
-              {editLocked ? <Lock size={16} /> : <Pencil size={16} />}
-            </button>
+            {IS_TOUCH && (
+              <>
+                <button
+                  onClick={() => {
+                    // A blur caused by this very tap already locked the editor.
+                    const justLocked = Date.now() - blurLockedAt.current < 500
+                    if (touchEditing || justLocked) {
+                      lockTouchEditing()
+                    } else {
+                      enableTouchEditing()
+                    }
+                  }}
+                  className={`${iconButton} ${
+                    touchEditing ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300' : ''
+                  }`}
+                  title={touchEditing ? 'Editing on (tap to lock)' : 'Tap the code to edit'}
+                  aria-label="Toggle editing"
+                >
+                  {touchEditing ? <Pencil size={16} /> : <Lock size={16} />}
+                </button>
 
-            <div className="my-0.5 h-px w-5 shrink-0 bg-white/10" />
+                <div className="my-0.5 h-px w-5 shrink-0 bg-white/10" />
+              </>
+            )}
+
+            <button
+              onClick={() => setShowLineNumbers((previous) => !previous)}
+              className={`${iconButton} ${
+                showLineNumbers ? 'border-violet-400/40 bg-violet-500/15 text-violet-300' : ''
+              }`}
+              title={showLineNumbers ? 'Hide line numbers' : 'Show line numbers'}
+              aria-label="Toggle line numbers"
+            >
+              <Hash size={17} />
+            </button>
 
             <button
               onClick={formatCode}
