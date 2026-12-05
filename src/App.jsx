@@ -1,4 +1,3 @@
-
 import {
   BrowserRouter,
   Routes,
@@ -29,7 +28,10 @@ import {
   Settings2,
   History,
   RotateCcw,
-  Save
+  Save,
+  Pencil,
+  Lock,
+  Hash
 } from 'lucide-react'
 
 import { QRCodeSVG } from 'qrcode.react'
@@ -170,6 +172,24 @@ function detectCodeLanguage(source) {
 }
 
 
+// Mobile helpers
+const MOBILE_QUERY = '(max-width: 639px)'
+
+function useIsMobile() {
+  const [isMobile, setIsMobile] = useState(
+    () => window.matchMedia(MOBILE_QUERY).matches
+  )
+
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_QUERY)
+    const onChange = (event) => setIsMobile(event.matches)
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [])
+
+  return isMobile
+}
+
 
 function Home() {
   const navigate = useNavigate()
@@ -186,6 +206,8 @@ function Home() {
 function Room() {
   const { roomId } = useParams()
 
+  const isMobile = useIsMobile()
+
   const [content, setContent] = useState('')
   const [connected, setConnected] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -198,6 +220,15 @@ function Room() {
   const [languageMode, setLanguageMode] = useState('auto')
   const [manualLanguage, setManualLanguage] = useState('javascript')
   const [indentSize, setIndentSize] = useState(2)
+
+  // Locked by default on touch devices so scrolling never opens the keyboard.
+  const [editLocked, setEditLocked] = useState(
+    () => window.matchMedia('(pointer: coarse)').matches
+  )
+  // Line numbers are off by default on small screens.
+  const [showLineNumbers, setShowLineNumbers] = useState(
+    () => !window.matchMedia(MOBILE_QUERY).matches
+  )
 
   // Resolve the editor language before effects use it in dependency arrays.
   const activeLanguage = languageMode === 'auto' ? detectedLanguage : manualLanguage
@@ -232,6 +263,10 @@ function Room() {
   const lastSnapshotContent = useRef(null)
   const isLoaded = useRef(false)
   const statusTimer = useRef(null)
+
+  // The editor is read-only when locked, and always on mobile in reading mode
+  // (the lock button is not reachable there).
+  const editorReadOnly = editLocked || (readingMode && isMobile)
 
 
   // Create spotlight gradient
@@ -716,7 +751,7 @@ function Room() {
 
 
   const iconButton =
-    "flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent text-zinc-400 transition-all duration-200 hover:border-violet-500/30 hover:bg-violet-500/10 hover:text-violet-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/60"
+    "flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent text-zinc-400 transition-all duration-200 hover:border-violet-500/30 hover:bg-violet-500/10 hover:text-violet-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/60"
 
   const languageLabels = {
     plaintext: 'Plain Text',
@@ -826,11 +861,23 @@ function Room() {
           {languageMode === 'manual' && (
             <span className="text-[10px] text-amber-400">Manual</span>
           )}
+          <button
+            onClick={() => setShowLineNumbers((previous) => !previous)}
+            className={`ml-auto flex h-7 w-7 items-center justify-center rounded-md border text-zinc-400 ${
+              showLineNumbers
+                ? 'border-violet-500/40 bg-violet-500/15 text-violet-300'
+                : 'border-white/10'
+            }`}
+            title={showLineNumbers ? 'Hide line numbers' : 'Show line numbers'}
+            aria-label="Toggle line numbers"
+          >
+            <Hash size={14} />
+          </button>
           <select
             aria-label="Indentation size"
             value={indentSize}
             onChange={(event) => setIndentSize(Number(event.target.value))}
-            className="ml-auto rounded-md border border-white/10 bg-zinc-900 px-2 py-1.5 text-[11px] text-zinc-400 outline-none focus:border-violet-500/50"
+            className="rounded-md border border-white/10 bg-zinc-900 px-2 py-1.5 text-[11px] text-zinc-400 outline-none focus:border-violet-500/50"
             title="Indentation size used when formatting"
           >
             <option value={2} className="bg-[#18181b]">2 spaces</option>
@@ -855,6 +902,9 @@ function Room() {
               value={content}
               onChange={(value) => setContent(value ?? '')}
               options={{
+                readOnly: editorReadOnly,
+                domReadOnly: editorReadOnly,
+                readOnlyMessage: { value: 'Tap the pencil icon to edit' },
                 minimap: { enabled: false },
                 fontSize: editorFontSize,
                 lineHeight: editorLineHeight,
@@ -864,11 +914,18 @@ function Room() {
                 padding: { top: 18 },
                 smoothScrolling: true,
                 scrollbar: {
-                  verticalScrollbarSize: 8,
-                  horizontalScrollbarSize: 8
+                  verticalScrollbarSize: isMobile ? 4 : 8,
+                  horizontalScrollbarSize: isMobile ? 4 : 8
                 },
                 overviewRulerLanes: 0,
-                lineNumbersMinChars: 3,
+
+                // Gutter: reclaim the space
+                lineNumbers: showLineNumbers ? 'on' : 'off',
+                lineNumbersMinChars: isMobile ? 2 : 3,
+                lineDecorationsWidth: isMobile ? 6 : 10,
+                glyphMargin: false,
+                folding: !isMobile,
+
                 renderLineHighlight: 'gutter',
                 cursorBlinking: 'smooth',
                 fontFamily: "'JetBrains Mono', Consolas, monospace"
@@ -880,8 +937,21 @@ function Room() {
         {!readingMode && (
           <aside
             aria-label="Editor actions"
-            className="z-20 flex w-12 shrink-0 flex-col items-center gap-2 overflow-y-auto border-l border-white/[0.07] bg-[#0d0d10] py-3"
+            className="z-20 flex w-10 shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-l border-white/[0.07] bg-[#0d0d10] py-2 sm:w-12 sm:gap-2 sm:py-3"
           >
+            <button
+              onClick={() => setEditLocked((previous) => !previous)}
+              className={`${iconButton} ${
+                editLocked ? '' : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+              }`}
+              title={editLocked ? 'Tap to enable editing' : 'Editing on (tap to lock)'}
+              aria-label="Toggle edit lock"
+            >
+              {editLocked ? <Lock size={16} /> : <Pencil size={16} />}
+            </button>
+
+            <div className="my-0.5 h-px w-5 shrink-0 bg-white/10" />
+
             <button
               onClick={formatCode}
               className={iconButton}
@@ -1344,6 +1414,7 @@ function Room() {
                       value={selectedVersion.content}
                       options={{
                         readOnly: true,
+                        domReadOnly: true,
                         minimap: { enabled: false },
                         fontSize: 13,
                         wordWrap: 'on',
