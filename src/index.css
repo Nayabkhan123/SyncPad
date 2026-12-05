@@ -1,0 +1,30 @@
+
+@import "tailwindcss";
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #09090b;
+  color: #f4f4f5;
+  font-family: Inter, system-ui, sans-serif;
+}
+.toolbar-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border: 1px solid #27272a;
+  border-radius: 6px;
+  color: #d4d4d8;
+  font-size: 12px;
+  background: #18181b;
+  transition: 0.2s;
+}
+
+.toolbar-btn:hover {
+  background: #27272a;
+  color: white;
+}
