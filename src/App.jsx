@@ -1,42 +1,18 @@
-import {
-  BrowserRouter,
-  Routes,
-  Route,
-  useParams,
-  useNavigate
-} from 'react-router-dom'
-
+import { BrowserRouter, Routes, Route, useParams, useNavigate } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
-import Editor from '@monaco-editor/react'
-
+import { Code2, Wifi, WifiOff } from 'lucide-react'
 import {
-  Code2,
-  Copy,
-  CopyCheck,
-  Check,
-  Trash2,
-  Download,
-  Share2,
-  QrCode,
-  X,
-  Wifi,
-  WifiOff,
-  Lightbulb,
-  SlidersHorizontal,
-  BookOpen,
-  Maximize2,
-  Settings2,
-  History,
-  RotateCcw,
-  Save,
-  Pencil,
-  Lock,
-  Hash
-} from 'lucide-react'
-
-import { QRCodeSVG } from 'qrcode.react'
-import hljs from 'highlight.js/lib/common'
-
+  ref, onValue, set, push, query, orderByChild, limitToLast, get, remove
+} from 'firebase/database'
+import { database } from './firebase'
+import EditorPane from './components/Editor'
+import Toolbar from './components/Toolbar'
+import Modals from './components/Modals'
+import AIChat from './components/AIChat'
+import {
+  detectCodeLanguage, initializeJavaFormatter, MOBILE_QUERY, IS_TOUCH,
+  applyEditMode, useIsMobile
+} from './utils/helpers'
 import * as prettier from 'prettier/standalone'
 import * as babelPlugin from 'prettier/plugins/babel'
 import * as estreePlugin from 'prettier/plugins/estree'
@@ -46,168 +22,7 @@ import * as postcssPlugin from 'prettier/plugins/postcss'
 import * as markdownPlugin from 'prettier/plugins/markdown'
 import * as yamlPlugin from 'prettier/plugins/yaml'
 import { format as formatSql } from 'sql-formatter'
-import { format as formatJava, init as initJavaFormatter } from '@scalar/java-fmt'
-
-import { ref, onValue, set, push, query, orderByChild, limitToLast, get, remove } from 'firebase/database'
-import { database } from './firebase'
-
-
-// Initialize the Java formatter once, using the uncompressed WASM asset.
-let javaFormatterInitialization
-
-const initializeJavaFormatter = () => {
-  if (!javaFormatterInitialization) {
-    javaFormatterInitialization = initJavaFormatter({
-      url: `${import.meta.env.BASE_URL}assets/java_fmt.wasm`,
-      encoding: 'none'
-    })
-  }
-
-  return javaFormatterInitialization
-}
-
-
-// Multi-signal language detection. This is heuristic: ambiguous snippets can
-// still be impossible to distinguish, so uncertain results fall back to Plain Text.
-function detectCodeLanguage(source) {
-  const code = source.trim()
-  if (!code || code.length < 12) return 'plaintext'
-
-  // Valid JSON is a strong, deterministic signal.
-  if ((code.startsWith('{') || code.startsWith('[')) &&
-      (code.endsWith('}') || code.endsWith(']'))) {
-    try {
-      JSON.parse(code)
-      return 'json'
-    } catch {
-      // Continue with the other detectors.
-    }
-  }
-
-  const rules = [
-    ['java', /\bpublic\s+static\s+void\s+main\s*\(/, 12],
-    ['java', /\bSystem\.out\.(print|println)\s*\(/, 7],
-    ['java', /\b(public|private|protected)\s+(class|interface|enum)\s+\w+/, 5],
-    ['java', /\bimport\s+java\.[\w.]+;/, 8],
-    ['python', /^\s*def\s+\w+\s*\([^)]*\)\s*:/m, 9],
-    ['python', /^\s*(from\s+\w+(\.\w+)*\s+import|import\s+\w+)/m, 5],
-    ['python', /^\s*(if|elif|else|for|while|try|except|with)\b.*:\s*$/m, 3],
-    ['python', /\b(print|self|None|True|False|lambda|yield)\b/, 2],
-    ['cpp', /^\s*#\s*include\s*[<"]/m, 10],
-    ['cpp', /\bstd::(cout|cin|string|vector|endl)\b/, 8],
-    ['cpp', /\busing\s+namespace\s+std\s*;/, 7],
-    ['cpp', /\b(cout|cin)\s*<<|>>\s*\w+/, 5],
-    ['c', /^\s*#\s*include\s*[<"](stdio|stdlib|string|math)\.h[>"]/m, 9],
-    ['c', /\bprintf\s*\(|\bscanf\s*\(/, 6],
-    ['c', /\bint\s+main\s*\([^)]*\)\s*\{/, 5],
-    ['csharp', /^\s*using\s+System\s*;/m, 10],
-    ['csharp', /\bConsole\.Write(Line)?\s*\(/, 8],
-    ['csharp', /\bnamespace\s+[\w.]+\s*\{/, 5],
-    ['typescript', /\b(interface|type)\s+\w+\s*(<[^>]+>)?\s*=?\s*\{/, 8],
-    ['typescript', /:\s*(string|number|boolean|unknown|any|void)\b/, 5],
-    ['typescript', /\bas\s+(string|number|boolean|\w+\[\])\b/, 3],
-    ['javascript', /\b(const|let|var)\s+\w+\s*=/, 4],
-    ['javascript', /\bconsole\.(log|error|warn)\s*\(/, 5],
-    ['javascript', /\b(function\s+\w+|\w+\s*=>)\s*\(/, 4],
-    ['javascript', /\b(require\s*\(|module\.exports|export\s+default)\b/, 5],
-    ['go', /^\s*package\s+\w+/m, 9],
-    ['go', /\bfunc\s+(main|\w+)\s*\(/, 6],
-    ['go', /\bfmt\.(Print|Println|Printf)\s*\(/, 7],
-    ['rust', /\bfn\s+main\s*\(/, 9],
-    ['rust', /\blet\s+mut\s+\w+/, 7],
-    ['rust', /\b(use\s+std::|println!\s*\(|impl\s+\w+)/, 6],
-    ['kotlin', /\bfun\s+main\s*\(/, 9],
-    ['kotlin', /\b(val|var)\s+\w+\s*:/, 5],
-    ['kotlin', /\bprintln\s*\(/, 3],
-    ['ruby', /^\s*def\s+\w+/m, 6],
-    ['ruby', /\b(puts|require|elsif|unless|end)\b/, 4],
-    ['php', /<\?php|<\?=/i, 12],
-    ['php', /\$[a-z_][\w]*\s*=/i, 3],
-    ['php', /\b(echo|print_r|var_dump)\s*\(?/i, 3],
-    ['sql', /^\s*(SELECT|INSERT\s+INTO|UPDATE\s+\w+\s+SET|CREATE\s+TABLE|DELETE\s+FROM)\b/im, 10],
-    ['sql', /\b(FROM|WHERE|JOIN|GROUP\s+BY|ORDER\s+BY|HAVING)\b/i, 3],
-    ['html', /<!doctype\s+html|<html[\s>]/i, 12],
-    ['html', /<(head|body|div|span|script|style|section|main)(\s|>|\/)/i, 6],
-    ['xml', /^\s*<\?xml\b/i, 12],
-    ['xml', /xmlns(:\w+)?\s*=/i, 5],
-    ['css', /(^|})\s*[^@{}][^{]+\{\s*[^}]*:[^}]+;/m, 6],
-    ['css', /@(media|import|keyframes|font-face)\b/i, 6],
-    ['yaml', /^\s*[\w.-]+\s*:\s+[^:{\[].*$/m, 3],
-    ['yaml', /^\s*-\s+\w+/m, 3],
-    ['markdown', /^\s{0,3}#{1,6}\s+.+$/m, 6],
-    ['markdown', /^\s*```[\w+-]*\s*$/m, 6],
-    ['markdown', /^\s*[-*+]\s+.+$/m, 2],
-    ['shell', /^\s*#!.*\b(bash|sh|zsh)\b/m, 10],
-    ['shell', /^\s*(sudo|npm|npx|yarn|git|docker|cd|mkdir|grep|curl)\s+/m, 5],
-    ['shell', /\$\s+[\w./-]+|\becho\s+['"]?/m, 2]
-  ]
-
-  const scores = {}
-  for (const [language, pattern, points] of rules) {
-    if (pattern.test(code)) scores[language] = (scores[language] || 0) + points
-  }
-
-  // Highlight.js provides a second opinion, not the only decision-maker.
-  try {
-    const result = hljs.highlightAuto(code)
-    const aliases = { js: 'javascript', ts: 'typescript', py: 'python', sh: 'shell', bash: 'shell', h: 'c', cc: 'cpp', cxx: 'cpp', cs: 'csharp', html: 'html', xml: 'xml' }
-    const candidate = aliases[result.language] || result.language
-    if (candidate) scores[candidate] = (scores[candidate] || 0) + Math.min(4, Math.ceil((result.relevance || 0) / 5))
-  } catch {
-    // Pattern-based detection still works if Highlight.js cannot classify it.
-  }
-
-  const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1])
-  if (!ranked.length) return 'plaintext'
-
-  const [bestLanguage, bestScore] = ranked[0]
-  const secondScore = ranked[1]?.[1] || 0
-
-  // Require enough evidence and a clear lead to avoid misleading guesses.
-  if (bestScore < 5 || (bestScore - secondScore < 2 && bestScore < 10)) {
-    return 'plaintext'
-  }
-
-  return bestLanguage
-}
-
-
-// Mobile helpers
-const MOBILE_QUERY = '(max-width: 639px)'
-
-// True on phones/tablets where the on-screen keyboard exists.
-const IS_TOUCH =
-  typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
-
-// Switch Monaco between "view only" (no keyboard) and "editing" (keyboard allowed).
-// inputmode="none" is a second safeguard so focus alone never raises the keyboard.
-function applyEditMode(editor, editing) {
-  editor.updateOptions({ readOnly: !editing, domReadOnly: !editing })
-
-  const textarea = editor.getDomNode()?.querySelector('textarea')
-  if (!textarea) return
-
-  if (editing) {
-    textarea.removeAttribute('inputmode')
-  } else {
-    textarea.setAttribute('inputmode', 'none')
-  }
-}
-
-function useIsMobile() {
-  const [isMobile, setIsMobile] = useState(
-    () => window.matchMedia(MOBILE_QUERY).matches
-  )
-
-  useEffect(() => {
-    const media = window.matchMedia(MOBILE_QUERY)
-    const onChange = (event) => setIsMobile(event.matches)
-    media.addEventListener('change', onChange)
-    return () => media.removeEventListener('change', onChange)
-  }, [])
-
-  return isMobile
-}
+import { format as formatJava } from '@scalar/java-fmt'
 
 
 function Home() {
@@ -231,6 +46,7 @@ function Room() {
   const [connected, setConnected] = useState(false)
   const [loading, setLoading] = useState(true)
   const [showQR, setShowQR] = useState(false)
+  const [showAIChat, setShowAIChat] = useState(false)
   const [showVersionHistory, setShowVersionHistory] = useState(false)
   const [versions, setVersions] = useState([])
   const [selectedVersion, setSelectedVersion] = useState(null)
@@ -981,231 +797,55 @@ function Room() {
 
       {/* Editor and right-side icon toolbar */}
       <main className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-[#09090b]">
-        <div className="min-h-0 min-w-0 flex-1">
-          {loading ? (
-            <div className="flex h-full items-center justify-center gap-3 text-sm text-zinc-500">
-              <div className="h-4 w-4 animate-spin rounded-full border-2 border-violet-500/30 border-t-violet-400" />
-              Connecting to room...
-            </div>
-          ) : (
-            <Editor
-              height="100%"
-              theme="vs-dark"
-              language={activeLanguage}
-              value={content}
-              onChange={(value) => setContent(value ?? '')}
-              onMount={handleEditorMount}
-              options={{
-                readOnly: editorReadOnly,
-                domReadOnly: editorReadOnly,
-                readOnlyMessage: { value: 'Tap the code to start editing' },
-                minimap: { enabled: false },
-                fontSize: editorFontSize,
-                lineHeight: editorLineHeight,
-                wordWrap: editorWordWrap,
-                automaticLayout: true,
-                scrollBeyondLastLine: false,
-                padding: { top: 18 },
-                smoothScrolling: true,
-                scrollbar: {
-                  verticalScrollbarSize: isMobile ? 4 : 8,
-                  horizontalScrollbarSize: isMobile ? 4 : 8
-                },
-                overviewRulerLanes: 0,
+        <EditorPane
+          loading={loading}
+          activeLanguage={activeLanguage}
+          content={content}
+          setContent={setContent}
+          handleEditorMount={handleEditorMount}
+          editorReadOnly={editorReadOnly}
+          editorFontSize={editorFontSize}
+          editorLineHeight={editorLineHeight}
+          editorWordWrap={editorWordWrap}
+          isMobile={isMobile}
+          showLineNumbers={showLineNumbers}
+        />
 
-                // Gutter: reclaim the space
-                lineNumbers: showLineNumbers ? 'on' : 'off',
-                lineNumbersMinChars: isMobile ? 2 : 3,
-                lineDecorationsWidth: isMobile ? 6 : 10,
-                glyphMargin: false,
-                folding: !isMobile,
-
-                renderLineHighlight: 'gutter',
-                cursorBlinking: 'smooth',
-                fontFamily: "'JetBrains Mono', Consolas, monospace"
-              }}
-            />
-          )}
-        </div>
-
-        {!readingMode && (
-          <aside
-            aria-label="Editor actions"
-            className="z-20 flex w-10 shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-l border-white/[0.07] bg-[#0d0d10] py-2 sm:w-12 sm:gap-2 sm:py-3"
-          >
-            {IS_TOUCH && (
-              <>
-                <button
-                  onClick={() => {
-                    // A blur caused by this very tap already locked the editor.
-                    const justLocked = Date.now() - blurLockedAt.current < 500
-                    if (touchEditing || justLocked) {
-                      lockTouchEditing()
-                    } else {
-                      enableTouchEditing()
-                    }
-                  }}
-                  className={`${iconButton} ${
-                    touchEditing ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300' : ''
-                  }`}
-                  title={touchEditing ? 'Editing on (tap to lock)' : 'Tap the code to edit'}
-                  aria-label="Toggle editing"
-                >
-                  {touchEditing ? <Pencil size={16} /> : <Lock size={16} />}
-                </button>
-
-                <div className="my-0.5 h-px w-5 shrink-0 bg-white/10" />
-              </>
-            )}
-
-            <button
-              onClick={() => setShowLineNumbers((previous) => !previous)}
-              className={`${iconButton} ${
-                showLineNumbers ? 'border-violet-400/40 bg-violet-500/15 text-violet-300' : ''
-              }`}
-              title={showLineNumbers ? 'Hide line numbers' : 'Show line numbers'}
-              aria-label="Toggle line numbers"
-            >
-              <Hash size={17} />
-            </button>
-
-            <button
-              onClick={formatCode}
-              className={iconButton}
-              title="Format code (Shift + Alt + F)"
-              aria-label="Format code"
-            >
-              <Code2
-                size={17}
-                className={buttonStatus === 'format' ? 'text-emerald-400' : ''}
-              />
-            </button>
-
-            <button
-              onClick={copyAll}
-              className={iconButton}
-              title={buttonStatus === 'copy' ? 'Copied!' : buttonStatus === 'copy-error' ? 'Copy failed' : 'Copy all'}
-              aria-label="Copy all"
-            >
-              {buttonStatus === 'copy'
-                ? <CopyCheck size={17} className="text-emerald-400" />
-                : <Copy size={17} />}
-            </button>
-
-            <button
-              onClick={clearContent}
-              className={iconButton}
-              title={buttonStatus === 'clear' ? 'Editor cleared!' : 'Clear editor'}
-              aria-label="Clear editor"
-            >
-              <Trash2
-                size={17}
-                className={buttonStatus === 'clear' ? 'text-rose-400' : ''}
-              />
-            </button>
-
-            <button onClick={downloadText} className={iconButton} title="Download as text file" aria-label="Download">
-              <Download size={17} />
-            </button>
-
-            <button
-              onClick={saveCurrentVersion}
-              className={iconButton}
-              title={
-                buttonStatus === 'version' ? 'Saved!' :
-                buttonStatus === 'version-unchanged' ? 'Already saved' :
-                buttonStatus === 'version-empty' ? 'No code to save' :
-                'Save version'
-              }
-              aria-label="Save version"
-            >
-              <Save
-                size={17}
-                className={buttonStatus === 'version' ? 'text-emerald-400' : ''}
-              />
-            </button>
-
-            <button
-              onClick={() => {
-                setShowQR(false)
-                setSelectedVersion(versions[0] || null)
-                setShowVersionHistory(true)
-                showButtonStatus('history')
-              }}
-              className={`${iconButton} relative`}
-              title={`Version history${versions.length ? ` (${versions.length})` : ''}`}
-              aria-label="Version history"
-            >
-              <History
-                size={17}
-                className={buttonStatus === 'history' ? 'text-violet-300' : ''}
-              />
-              {versions.length > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 text-[9px] text-white">
-                  {versions.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              onClick={shareRoom}
-              className={iconButton}
-              title={buttonStatus === 'share' ? 'Link copied!' : buttonStatus === 'share-error' ? 'Copy link failed' : 'Copy room link'}
-              aria-label="Copy room link"
-            >
-              <Share2
-                size={17}
-                className={buttonStatus === 'share' ? 'text-emerald-400' : ''}
-              />
-            </button>
-
-            <button
-              onClick={() => setShowQR(true)}
-              className={`${iconButton} text-violet-300 hover:text-violet-200`}
-              title="Show QR code"
-              aria-label="Show QR code"
-            >
-              <QrCode size={17} />
-            </button>
-
-            <div className="my-1 h-px w-6 shrink-0 bg-white/10" />
-
-            <button
-              onClick={() => setTorchActive((previous) => !previous)}
-              title={torchActive ? 'Turn torch off (Alt + T)' : 'Turn torch on (Alt + T)'}
-              aria-label="Toggle torch mode"
-              className={`${iconButton} ${
-                torchActive
-                  ? 'border-violet-400 bg-violet-600/30 text-violet-200'
-                  : ''
-              }`}
-            >
-              <Lightbulb size={17} />
-            </button>
-
-            <div data-torch-settings className="shrink-0">
-              <button
-                onClick={() => setShowTorchSettings((previous) => !previous)}
-                title="Torch settings"
-                aria-label="Torch settings"
-                className={`${iconButton} ${
-                  showTorchSettings ? 'border-violet-400 bg-violet-500/20 text-violet-300' : ''
-                }`}
-              >
-                <SlidersHorizontal size={17} />
-              </button>
-            </div>
-
-            <button
-              onClick={() => setReadingMode(true)}
-              title="Reading mode (Alt + R)"
-              aria-label="Reading mode"
-              className={iconButton}
-            >
-              <BookOpen size={17} />
-            </button>
-          </aside>
-        )}
+        <Toolbar
+          readingMode={readingMode}
+          IS_TOUCH={IS_TOUCH}
+          iconButton={iconButton}
+          blurLockedAt={blurLockedAt}
+          touchEditing={touchEditing}
+          lockTouchEditing={lockTouchEditing}
+          enableTouchEditing={enableTouchEditing}
+          setShowLineNumbers={setShowLineNumbers}
+          showLineNumbers={showLineNumbers}
+          formatCode={formatCode}
+          buttonStatus={buttonStatus}
+          copyAll={copyAll}
+          clearContent={clearContent}
+          downloadText={downloadText}
+          saveCurrentVersion={saveCurrentVersion}
+          setShowQR={setShowQR}
+          setSelectedVersion={setSelectedVersion}
+          versions={versions}
+          setShowVersionHistory={setShowVersionHistory}
+          showButtonStatus={showButtonStatus}
+          shareRoom={shareRoom}
+          setTorchActive={setTorchActive}
+          torchActive={torchActive}
+          setShowTorchSettings={setShowTorchSettings}
+          showTorchSettings={showTorchSettings}
+          setReadingMode={setReadingMode}
+          setShowAIChat={setShowAIChat}
+        />
+        <AIChat
+          isOpen={showAIChat}
+          onClose={() => setShowAIChat(false)}
+          code={content}
+          language={activeLanguage}
+        />
       </main>
 
 
@@ -1226,391 +866,38 @@ function Room() {
       )}
 
 
-      {/* Reading mode controls */}
-      {readingMode && (
-        <div className="fixed right-4 top-4 z-[90] flex items-center gap-2">
-          <button
-            onClick={() => setShowReadingSettings((previous) => !previous)}
-            title="Reading Settings"
-            className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs shadow-xl transition ${
-              showReadingSettings
-                ? 'border-violet-400 bg-violet-500/20 text-violet-200'
-                : 'border-white/10 bg-[#18181b] text-zinc-300 hover:bg-white/10'
-            }`}
-          >
-            <Settings2 size={14} />
-            Settings
-          </button>
-
-          <button
-            onClick={() => {
-              setReadingMode(false)
-              setShowReadingSettings(false)
-            }}
-            className="flex items-center gap-2 rounded-lg border border-violet-500/30 bg-[#18181b] px-3 py-2 text-xs text-violet-300 shadow-xl hover:bg-violet-500/20"
-          >
-            <Maximize2 size={14} />
-            Exit
-          </button>
-        </div>
-      )}
-
-      {/* Reading settings popup */}
-      {readingMode && showReadingSettings && (
-        <div className="fixed right-4 top-16 z-[90] w-72 rounded-xl border border-white/10 bg-[#18181b] p-4 shadow-2xl shadow-black/50">
-          <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white">Reading Settings</h3>
-            <button
-              onClick={() => setShowReadingSettings(false)}
-              className="text-zinc-500 hover:text-white"
-              aria-label="Close reading settings"
-            >
-              <X size={16} />
-            </button>
-          </div>
-
-          <div className="mb-5">
-            <div className="mb-2 flex items-center justify-between">
-              <label className="text-xs text-zinc-300">Font Size</label>
-              <span className="text-xs text-violet-400">{editorFontSize}px</span>
-            </div>
-            <input
-              type="range"
-              min="12"
-              max="24"
-              step="1"
-              value={editorFontSize}
-              onChange={(event) => setEditorFontSize(Number(event.target.value))}
-              className="w-full accent-violet-500"
-            />
-          </div>
-
-          <div className="mb-5">
-            <div className="mb-2 flex items-center justify-between">
-              <label className="text-xs text-zinc-300">Line Spacing</label>
-              <span className="text-xs text-violet-400">{editorLineHeight}px</span>
-            </div>
-            <input
-              type="range"
-              min="18"
-              max="36"
-              step="1"
-              value={editorLineHeight}
-              onChange={(event) => setEditorLineHeight(Number(event.target.value))}
-              className="w-full accent-violet-500"
-            />
-          </div>
-
-          <div>
-            <label className="mb-2 block text-xs text-zinc-300">Word Wrap</label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => setEditorWordWrap('on')}
-                className={`rounded-lg border px-3 py-2 text-xs transition ${
-                  editorWordWrap === 'on'
-                    ? 'border-violet-500/50 bg-violet-500/15 text-violet-300'
-                    : 'border-white/10 text-zinc-400 hover:bg-white/5'
-                }`}
-              >
-                On
-              </button>
-              <button
-                onClick={() => setEditorWordWrap('off')}
-                className={`rounded-lg border px-3 py-2 text-xs transition ${
-                  editorWordWrap === 'off'
-                    ? 'border-violet-500/50 bg-violet-500/15 text-violet-300'
-                    : 'border-white/10 text-zinc-400 hover:bg-white/5'
-                }`}
-              >
-                Off
-              </button>
-            </div>
-          </div>
-
-          <button
-            onClick={() => {
-              setEditorFontSize(14)
-              setEditorLineHeight(22)
-              setEditorWordWrap('on')
-            }}
-            className="mt-5 w-full rounded-lg border border-white/10 py-2 text-xs text-zinc-400 hover:bg-white/5 hover:text-white"
-          >
-            Reset to Default
-          </button>
-        </div>
-      )}
-
-
-      {/* Separate fixed Torch Settings popup */}
-      {showTorchSettings && (
-        <div
-          data-torch-settings
-          className="fixed right-4 top-20 z-[90] w-72 rounded-xl border border-white/10 bg-[#18181b] p-4 shadow-2xl shadow-black/50"
-        >
-
-          <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white">
-              Torch Settings
-            </h3>
-
-            <button
-              onClick={() => setShowTorchSettings(false)}
-              className="text-zinc-500 hover:text-white"
-            >
-              <X size={16} />
-            </button>
-          </div>
-
-          <div className="mb-5">
-            <div className="mb-2 flex items-center justify-between">
-              <label className="text-xs text-zinc-300">
-                Spotlight Radius
-              </label>
-
-              <span className="text-xs text-violet-400">
-                {torchRadius}px
-              </span>
-            </div>
-
-            <input
-              type="range"
-              min="100"
-              max="350"
-              step="10"
-              value={torchRadius}
-              onChange={(event) => setTorchRadius(Number(event.target.value))}
-              className="w-full accent-violet-500"
-            />
-          </div>
-
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <label className="text-xs text-zinc-300">
-                Surrounding Darkness
-              </label>
-
-              <span className="text-xs text-violet-400">
-                {torchDarkness}%
-              </span>
-            </div>
-
-            <input
-              type="range"
-              min="70"
-              max="98"
-              step="1"
-              value={torchDarkness}
-              onChange={(event) => setTorchDarkness(Number(event.target.value))}
-              className="w-full accent-violet-500"
-            />
-          </div>
-
-          <button
-            onClick={() => {
-              setTorchRadius(150)
-              setTorchDarkness(92)
-            }}
-            className="mt-4 w-full rounded-lg border border-white/10 py-2 text-xs text-zinc-400 hover:bg-white/5 hover:text-white"
-          >
-            Reset to Default
-          </button>
-
-        </div>
-      )}
-
-
-      {/* Global Torch Overlay */}
-      {torchActive && (
-        <div
-          ref={torchOverlayRef}
-          className="pointer-events-none fixed inset-0 z-50"
-          style={{
-            background: getTorchBackground(
-              torchPosition.current.x,
-              torchPosition.current.y,
-              torchRadius,
-              torchDarkness
-            )
-          }}
-        />
-      )}
-
-
-      {/* Version History */}
-      {showVersionHistory && (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm"
-          onClick={() => {
-            setShowVersionHistory(false)
-            setSelectedVersion(null)
-          }}
-        >
-          <div
-            className="flex h-[min(88vh,760px)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#111114] shadow-2xl sm:flex-row"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <aside className="flex max-h-[42%] w-full shrink-0 flex-col border-b border-white/10 sm:h-full sm:max-h-none sm:w-80 sm:border-b-0 sm:border-r">
-              <div className="flex items-center justify-between border-b border-white/10 px-4 py-4">
-                <div>
-                  <h2 className="text-sm font-semibold text-white">Version History</h2>
-                  <p className="mt-1 text-[11px] text-zinc-500">Latest {versions.length} saved versions</p>
-                </div>
-                <button
-                  onClick={() => {
-                    setShowVersionHistory(false)
-                    setSelectedVersion(null)
-                  }}
-                  className="rounded-lg p-2 text-zinc-500 hover:bg-white/5 hover:text-white"
-                  aria-label="Close version history"
-                >
-                  <X size={17} />
-                </button>
-              </div>
-
-              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-                {versions.length === 0 ? (
-                  <div className="px-3 py-8 text-center">
-                    <History className="mx-auto mb-3 text-zinc-600" size={26} />
-                    <p className="text-sm text-zinc-300">No versions yet</p>
-                    <p className="mt-1 text-xs leading-5 text-zinc-500">Save a version manually, or wait 1 minute after your last edit for an automatic snapshot.</p>
-                  </div>
-                ) : (
-                  versions.map((version, index) => (
-                    <button
-                      key={version.id}
-                      onClick={() => setSelectedVersion(version)}
-                      className={`w-full rounded-lg border p-3 text-left transition ${
-                        selectedVersion?.id === version.id
-                          ? 'border-violet-500/50 bg-violet-500/10'
-                          : 'border-white/[0.07] bg-white/[0.02] hover:bg-white/[0.05]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-zinc-200">
-                          {index === 0 ? 'Latest version' : `Version ${versions.length - index}`}
-                        </span>
-                        <span className="text-[10px] text-zinc-500">
-                          {version.language || 'plaintext'}
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-[11px] text-zinc-500">
-                        {version.createdAt ? new Date(version.createdAt).toLocaleString() : 'Date unavailable'}
-                      </p>
-                      <p className="mt-2 line-clamp-2 whitespace-pre-wrap break-all text-[11px] text-zinc-400">
-                        {version.content || '(Empty document)'}
-                      </p>
-                    </button>
-                  ))
-                )}
-              </div>
-            </aside>
-
-            <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-              {selectedVersion ? (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
-                    <div>
-                      <p className="text-xs font-medium text-white">Preview</p>
-                      <p className="mt-1 text-[10px] text-zinc-500">
-                        {selectedVersion.createdAt ? new Date(selectedVersion.createdAt).toLocaleString() : 'Date unavailable'}
-                      </p>
-                    </div>
-                    <button
-                      onClick={restoreSelectedVersion}
-                      className="flex items-center gap-2 rounded-lg bg-violet-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-violet-500 active:scale-95"
-                    >
-                      <RotateCcw size={13} />
-                      Restore this version
-                    </button>
-                  </div>
-                  <div className="min-h-0 flex-1">
-                    <Editor
-                      height="100%"
-                      theme="vs-dark"
-                      language={selectedVersion.language || detectCodeLanguage(selectedVersion.content)}
-                      value={selectedVersion.content}
-                      options={{
-                        readOnly: true,
-                        domReadOnly: true,
-                        minimap: { enabled: false },
-                        fontSize: 13,
-                        wordWrap: 'on',
-                        automaticLayout: true,
-                        scrollBeyondLastLine: false,
-                        lineNumbersMinChars: 3,
-                        overviewRulerLanes: 0
-                      }}
-                    />
-                  </div>
-                </>
-              ) : (
-                <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-zinc-500">
-                  Select a saved version to preview it.
-                </div>
-              )}
-            </section>
-          </div>
-        </div>
-      )}
-
-
-      {/* QR Popup */}
-      {showQR && (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-          onClick={() => setShowQR(false)}
-        >
-
-          <div
-            className="relative w-full max-w-sm rounded-2xl border border-white/10 bg-[#18181b] p-6 text-center shadow-2xl shadow-violet-950/20"
-            onClick={(event) => event.stopPropagation()}
-          >
-
-            <button
-              onClick={() => setShowQR(false)}
-              className="absolute right-4 top-4 rounded-lg p-2 text-zinc-500 transition hover:bg-white/5 hover:text-white"
-            >
-              <X size={18} />
-            </button>
-
-            <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-violet-500/15 text-violet-400">
-              <QrCode size={22} />
-            </div>
-
-            <h2 className="text-lg font-semibold text-white">
-              Share your SyncPad
-            </h2>
-
-            <p className="mt-1 text-xs text-zinc-500">
-              Scan this QR code to join the session
-            </p>
-
-            <div className="my-6 inline-block rounded-xl bg-white p-4">
-              <QRCodeSVG
-                value={window.location.href}
-                size={180}
-                level="H"
-              />
-            </div>
-
-            <p className="text-xs text-zinc-500">
-              Open the camera app on another device to scan
-            </p>
-
-            <button
-              onClick={shareRoom}
-              className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-violet-500 active:scale-[0.98]"
-            >
-              {buttonStatus === 'share'
-                ? <Check size={15} />
-                : <Share2 size={15} />}
-
-              {buttonStatus === 'share' ? 'Copied!' : 'Copy Room Link'}
-            </button>
-
-          </div>
-        </div>
-      )}
+      <Modals
+        readingMode={readingMode}
+        showReadingSettings={showReadingSettings}
+        setShowReadingSettings={setShowReadingSettings}
+        editorFontSize={editorFontSize}
+        setEditorFontSize={setEditorFontSize}
+        editorLineHeight={editorLineHeight}
+        setEditorLineHeight={setEditorLineHeight}
+        editorWordWrap={editorWordWrap}
+        setEditorWordWrap={setEditorWordWrap}
+        setReadingMode={setReadingMode}
+        showTorchSettings={showTorchSettings}
+        setShowTorchSettings={setShowTorchSettings}
+        torchRadius={torchRadius}
+        setTorchRadius={setTorchRadius}
+        torchDarkness={torchDarkness}
+        setTorchDarkness={setTorchDarkness}
+        torchActive={torchActive}
+        torchOverlayRef={torchOverlayRef}
+        getTorchBackground={getTorchBackground}
+        showVersionHistory={showVersionHistory}
+        setShowVersionHistory={setShowVersionHistory}
+        setSelectedVersion={setSelectedVersion}
+        versions={versions}
+        selectedVersion={selectedVersion}
+        restoreSelectedVersion={restoreSelectedVersion}
+        showQR={showQR}
+        setShowQR={setShowQR}
+        shareRoom={shareRoom}
+        buttonStatus={buttonStatus}
+        torchPosition={torchPosition}
+      />
 
     </div>
   )

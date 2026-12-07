@@ -4,12 +4,12 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-  "predev": "node scripts/prepare-java-wasm.js",
-  "dev": "vite",
-  "prebuild": "node scripts/prepare-java-wasm.js",
-  "build": "vite build",
-  "lint": "eslint .",
-  "preview": "vite preview"
+    "predev": "node scripts/prepare-java-wasm.js",
+    "dev": "vite",
+    "prebuild": "node scripts/prepare-java-wasm.js",
+    "build": "vite build",
+    "lint": "eslint .",
+    "preview": "vite preview"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
@@ -22,7 +22,9 @@
     "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
     "react-router-dom": "^7.18.7",
+    "remark-gfm": "^4.0.1",
     "sql-formatter": "^15.10.0",
     "tailwindcss": "^4.3.5"
   },
