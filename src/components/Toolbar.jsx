@@ -18,8 +18,7 @@ export default function Toolbar({
       {!readingMode && (
         <aside
           aria-label="Editor actions"
-          className="z-20 flex w-10 shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-l border-white/[0.07] bg-[#0d0d10] py-2 sm:w-12 sm:gap-2 sm:py-3"
-        >
+          className="z-20 flex w-11 shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-l border-white/[0.07] bg-[#0d0d10] py-2 sm:w-16 sm:gap-2 sm:py-1.5 lg:w-14"        >
 
           {/* AI Assistant — visible on desktop and mobile */}
           <button
@@ -204,7 +203,7 @@ export default function Toolbar({
             <QrCode size={17} />
           </button>
 
-          <div className="my-1 h-px w-6 shrink-0 bg-white/10" />
+          {/* <div className="my-1 h-px w-6 shrink-0 bg-white/10" /> */}
 
           {/* Torch */}
           <button
