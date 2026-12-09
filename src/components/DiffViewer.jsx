@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { DiffEditor } from '@monaco-editor/react'
 import {
   X,
@@ -20,17 +20,42 @@ export default function DiffViewer({
   const [original, setOriginal] = useState('')
   const [modified, setModified] = useState('')
   const [language, setLanguage] = useState(initialLanguage)
-  const [copied, setCopied] = useState('')
+  const [feedback, setFeedback] = useState('')
 
-  useEffect(() => {
-    if (isOpen) {
-      setOriginal(currentContent)
-      setModified(currentContent)
-      setLanguage(initialLanguage || 'plaintext')
-      setCopied('')
+  const feedbackTimer = useRef(null)
+
+  const showFeedback = (message) => {
+    setFeedback(message)
+
+    if (feedbackTimer.current) {
+      clearTimeout(feedbackTimer.current)
     }
+
+    feedbackTimer.current = setTimeout(() => {
+      setFeedback('')
+    }, 2000)
+  }
+
+  // Initialize both editors whenever the modal opens.
+  useEffect(() => {
+    if (!isOpen) return
+
+    setOriginal(currentContent)
+    setModified(currentContent)
+    setLanguage(initialLanguage || 'plaintext')
+    setFeedback('')
   }, [isOpen])
 
+  // Clean up feedback timer.
+  useEffect(() => {
+    return () => {
+      if (feedbackTimer.current) {
+        clearTimeout(feedbackTimer.current)
+      }
+    }
+  }, [])
+
+  // Close on Escape.
   useEffect(() => {
     if (!isOpen) return
 
@@ -39,49 +64,63 @@ export default function DiffViewer({
     }
 
     window.addEventListener('keydown', handleEscape)
-    return () => window.removeEventListener('keydown', handleEscape)
+
+    return () => {
+      window.removeEventListener('keydown', handleEscape)
+    }
   }, [isOpen, onClose])
 
   if (!isOpen) return null
 
-  const copyText = async (text, type) => {
+  // Copy text to clipboard.
+  const copyText = async (text, side) => {
     try {
       await navigator.clipboard.writeText(text)
-      setCopied(type)
-      setTimeout(() => setCopied(''), 1500)
+      showFeedback(`${side} copied successfully`)
     } catch (error) {
-      console.error('Copy failed:', error)
+      console.error('Clipboard copy failed:', error)
+      showFeedback('Copy failed. Check browser clipboard permission.')
     }
   }
 
-  const pasteText = async (type) => {
+  // Paste clipboard text into the selected editor.
+  const pasteText = async (side) => {
     try {
       const text = await navigator.clipboard.readText()
 
-      if (type === 'original') {
+      if (side === 'original') {
         setOriginal(text)
       } else {
         setModified(text)
       }
+
+      showFeedback(`Pasted into ${side}`)
     } catch (error) {
-      console.error('Paste failed:', error)
+      console.error('Clipboard paste failed:', error)
+      showFeedback('Paste failed. Allow clipboard permission.')
     }
   }
 
+  // Swap both versions.
   const swapVersions = () => {
     setOriginal(modified)
     setModified(original)
+    showFeedback('Versions swapped')
   }
 
+  // Clear both editors.
   const clearVersions = () => {
     setOriginal('')
     setModified('')
+    showFeedback('Both versions cleared')
   }
 
+  // Reset to the current main editor content.
   const resetVersions = () => {
     setOriginal(currentContent)
     setModified(currentContent)
     setLanguage(initialLanguage || 'plaintext')
+    showFeedback('Versions reset')
   }
 
   const languages = [
@@ -123,6 +162,7 @@ export default function DiffViewer({
           </div>
 
           <button
+            type="button"
             onClick={onClose}
             title="Close"
             aria-label="Close Diff Viewer"
@@ -152,6 +192,7 @@ export default function DiffViewer({
 
           <div className="flex items-center gap-1">
             <button
+              type="button"
               onClick={swapVersions}
               title="Swap versions"
               className="flex items-center gap-1.5 rounded-md px-2.5 py-2 text-xs text-zinc-300 transition hover:bg-white/10"
@@ -161,6 +202,7 @@ export default function DiffViewer({
             </button>
 
             <button
+              type="button"
               onClick={clearVersions}
               title="Clear both versions"
               className="flex items-center gap-1.5 rounded-md px-2.5 py-2 text-xs text-zinc-300 transition hover:bg-white/10"
@@ -180,6 +222,7 @@ export default function DiffViewer({
 
             <div className="flex shrink-0 items-center gap-1">
               <button
+                type="button"
                 onClick={() => pasteText('original')}
                 title="Paste into Original"
                 aria-label="Paste into Original"
@@ -189,14 +232,13 @@ export default function DiffViewer({
               </button>
 
               <button
-                onClick={() => copyText(original, 'original')}
+                type="button"
+                onClick={() => copyText(original, 'Original')}
                 title="Copy Original"
                 aria-label="Copy Original"
                 className="rounded p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
               >
-                {copied === 'original'
-                  ? <Check size={14} className="text-emerald-400" />
-                  : <Copy size={14} />}
+                <Copy size={14} />
               </button>
             </div>
           </div>
@@ -208,6 +250,7 @@ export default function DiffViewer({
 
             <div className="flex shrink-0 items-center gap-1">
               <button
+                type="button"
                 onClick={() => pasteText('modified')}
                 title="Paste into Modified"
                 aria-label="Paste into Modified"
@@ -217,14 +260,13 @@ export default function DiffViewer({
               </button>
 
               <button
-                onClick={() => copyText(modified, 'modified')}
+                type="button"
+                onClick={() => copyText(modified, 'Modified')}
                 title="Copy Modified"
                 aria-label="Copy Modified"
                 className="rounded p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
               >
-                {copied === 'modified'
-                  ? <Check size={14} className="text-emerald-400" />
-                  : <Copy size={14} />}
+                <Copy size={14} />
               </button>
             </div>
           </div>
@@ -239,12 +281,16 @@ export default function DiffViewer({
             original={original}
             modified={modified}
             onMount={(editor) => {
-              editor.getOriginalEditor().updateOptions({
-                readOnly: false
-              })
+              const originalEditor = editor.getOriginalEditor()
+              const modifiedEditor = editor.getModifiedEditor()
 
-              editor.getModifiedEditor().updateOptions({
-                readOnly: false
+              originalEditor.updateOptions({ readOnly: false })
+              modifiedEditor.updateOptions({ readOnly: false })
+
+              // Keep React state updated when the Original side is edited.
+              originalEditor.onDidChangeModelContent(() => {
+                const value = originalEditor.getValue()
+                setOriginal(value)
               })
             }}
             options={{
@@ -279,13 +325,14 @@ export default function DiffViewer({
 
         {/* Footer */}
         <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-white/[0.08] px-3 py-2.5 sm:px-5">
-          <div className="text-[10px] text-zinc-500 sm:text-xs">
-            Compare changes
+          <div className="min-w-0 truncate text-[10px] text-zinc-400 sm:text-xs">
+            {feedback || 'Compare changes'}
           </div>
 
           <button
+            type="button"
             onClick={resetVersions}
-            className="flex items-center gap-1.5 rounded-md border border-white/10 px-3 py-2 text-xs text-zinc-300 transition hover:bg-white/10"
+            className="flex shrink-0 items-center gap-1.5 rounded-md border border-white/10 px-3 py-2 text-xs text-zinc-300 transition hover:bg-white/10"
           >
             <RotateCcw size={13} />
             Reset
