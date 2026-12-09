@@ -1,3 +1,4 @@
+
 import { BrowserRouter, Routes, Route, useParams, useNavigate } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
 import { Code2, Wifi, WifiOff } from 'lucide-react'
@@ -56,19 +57,18 @@ function Room() {
   const [manualLanguage, setManualLanguage] = useState('javascript')
   const [indentSize, setIndentSize] = useState(2)
 
-  // On touch devices the editor starts in view-only mode. A real tap turns
-  // editing on (keyboard opens); scrolling or selecting never does.
+  // On touch devices the editor starts in view-only mode.
   const [touchEditing, setTouchEditing] = useState(false)
   const editorRef = useRef(null)
   const touchEditingRef = useRef(false)
   const readingModeRef = useRef(false)
   const blurLockedAt = useRef(0)
+
   // Line numbers are off by default on small screens.
   const [showLineNumbers, setShowLineNumbers] = useState(
     () => !window.matchMedia(MOBILE_QUERY).matches
   )
 
-  // Resolve the editor language before effects use it in dependency arrays.
   const activeLanguage = languageMode === 'auto' ? detectedLanguage : manualLanguage
 
   // Torch settings
@@ -102,7 +102,6 @@ function Room() {
   const isLoaded = useRef(false)
   const statusTimer = useRef(null)
 
-  // Touch devices: read-only unless a tap switched editing on. Desktop: always editable.
   const editorReadOnly = IS_TOUCH && (!touchEditing || readingMode)
 
 
@@ -116,6 +115,7 @@ function Room() {
     editor.focus()
   }
 
+
   const lockTouchEditing = () => {
     const editor = editorRef.current
 
@@ -128,8 +128,8 @@ function Room() {
     }
   }
 
-  // Attach tap detection to the editor. Only a short, non-moving single-finger
-  // touch counts as a tap, so scrolling and long-press selection are ignored.
+
+  // Attach tap detection to the editor.
   const handleEditorMount = (editor) => {
     editorRef.current = editor
     if (!IS_TOUCH) return
@@ -172,7 +172,6 @@ function Room() {
       node.addEventListener('touchend', onTouchEnd, { passive: true })
     }
 
-    // Leaving the editor (keyboard dismissed, tapped elsewhere) goes back to view-only.
     editor.onDidBlurEditorText(() => {
       if (!touchEditingRef.current) return
       blurLockedAt.current = Date.now()
@@ -262,7 +261,6 @@ function Room() {
         latestRemoteContent.current = remoteContent
         if (lastSnapshotContent.current === null) {
           if (remoteContent.trim()) {
-            // Preserve the room's existing content as its first recoverable version.
             saveVersionSnapshot(remoteContent, detectCodeLanguage(remoteContent))
           } else {
             lastSnapshotContent.current = remoteContent
@@ -337,7 +335,6 @@ function Room() {
 
 
   // Save one automatic snapshot after 60 seconds without editing.
-  // Manual saves, Clear, and Restore can create snapshots immediately.
   useEffect(() => {
     if (!isLoaded.current || content === latestRemoteContent.current) return
     if (content === lastSnapshotContent.current) return
@@ -350,7 +347,7 @@ function Room() {
   }, [content, roomId, activeLanguage])
 
 
-  // Multi-layer automatic language detection (only when Auto Detect is selected)
+  // Multi-layer automatic language detection
   useEffect(() => {
     if (languageMode !== 'auto') return
 
@@ -373,6 +370,26 @@ function Room() {
   }
 
 
+  // Paste content from clipboard
+  const pasteFromClipboard = async () => {
+    try {
+      const text = await navigator.clipboard.readText()
+
+      if (!text) {
+        showButtonStatus('paste-error')
+        return
+      }
+
+      // Replace the entire editor content.
+      setContent(text)
+      showButtonStatus('paste')
+    } catch (error) {
+      console.error('Clipboard paste failed:', error)
+      showButtonStatus('paste-error')
+    }
+  }
+
+
   // Save the current code before clearing the editor.
   const clearContent = async () => {
     if (content.trim()) {
@@ -382,6 +399,7 @@ function Room() {
     lastSnapshotContent.current = ''
     showButtonStatus('clear')
   }
+
 
   // Let users create a checkpoint whenever they want.
   const saveCurrentVersion = async () => {
@@ -395,9 +413,7 @@ function Room() {
   }
 
 
-  // Format code on demand. Prettier handles common web/config languages;
-  // SQL uses sql-formatter. Other languages remain untouched rather than
-  // being reformatted incorrectly by a guessed formatter.
+  // Format code on demand.
   const formatCode = async () => {
     if (!content.trim()) {
       showButtonStatus('format-empty')
@@ -425,8 +441,6 @@ function Room() {
           keywordCase: 'upper'
         })
       } else if (language === 'java') {
-        // Load the uncompressed WASM asset before running google-java-format.
-        // Its indentation rules are fixed by the formatter, so indentSize is not used.
         await initializeJavaFormatter()
         formatted = await formatJava(content)
       } else if (prettierParsers[language]) {
@@ -500,7 +514,6 @@ function Room() {
   const restoreSelectedVersion = async () => {
     if (!selectedVersion) return
 
-    // Preserve the current editor content and record the restored version too.
     if (content !== selectedVersion.content) {
       await saveVersionSnapshot(content, activeLanguage)
       await saveVersionSnapshot(
@@ -536,16 +549,13 @@ function Room() {
       }
     }
 
-    // Listen globally, including inside Monaco Editor
     window.addEventListener('pointermove', handlePointerMove)
     window.addEventListener('pointerdown', handlePointerDown)
 
-    // Smooth animation loop
     const animateTorch = () => {
       const current = torchPosition.current
       const target = torchTarget.current
 
-      // Higher value = faster response
       const smoothness = 0.22
 
       current.x += (target.x - current.x) * smoothness
@@ -824,6 +834,7 @@ function Room() {
           formatCode={formatCode}
           buttonStatus={buttonStatus}
           copyAll={copyAll}
+          pasteFromClipboard={pasteFromClipboard}
           clearContent={clearContent}
           downloadText={downloadText}
           saveCurrentVersion={saveCurrentVersion}
@@ -840,6 +851,7 @@ function Room() {
           setReadingMode={setReadingMode}
           setShowAIChat={setShowAIChat}
         />
+
         <AIChat
           isOpen={showAIChat}
           onClose={() => setShowAIChat(false)}
