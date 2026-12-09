@@ -1,13 +1,13 @@
 
 import {
-  BookOpen, Code2, Copy, CopyCheck, Download, Hash, History, Lightbulb,
+  BookOpen, Code2, Copy, CopyCheck, ClipboardPaste, Download, Hash, History, Lightbulb,
   Lock, Pencil, QrCode, Save, Share2, SlidersHorizontal, Trash2, Sparkles
 } from 'lucide-react'
 
 export default function Toolbar({
   readingMode, IS_TOUCH, iconButton, blurLockedAt, touchEditing,
   lockTouchEditing, enableTouchEditing, setShowLineNumbers, showLineNumbers,
-  formatCode, buttonStatus, copyAll, clearContent, downloadText,
+  formatCode, buttonStatus, copyAll, pasteFromClipboard, clearContent, downloadText,
   saveCurrentVersion, setShowQR, setSelectedVersion, versions,
   setShowVersionHistory, showButtonStatus, shareRoom, setTorchActive,
   torchActive, setShowTorchSettings, showTorchSettings, setReadingMode,
@@ -18,9 +18,10 @@ export default function Toolbar({
       {!readingMode && (
         <aside
           aria-label="Editor actions"
-          className="z-20 flex w-11 shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-l border-white/[0.07] bg-[#0d0d10] py-2 sm:w-16 sm:gap-2 sm:py-1.5 lg:w-14"        >
+          className="z-20 flex w-11 shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-l border-white/[0.07] bg-[#0d0d10] py-2 sm:w-16 sm:gap-2 sm:py-1.5 lg:w-14"
+        >
 
-          {/* AI Assistant — visible on desktop and mobile */}
+          {/* AI Assistant */}
           <button
             onClick={() => setShowAIChat(true)}
             className={`${iconButton} border-violet-400/30 bg-violet-500/15 text-violet-300 hover:bg-violet-500/25`}
@@ -37,7 +38,6 @@ export default function Toolbar({
             <>
               <button
                 onClick={() => {
-                  // A blur caused by this very tap already locked the editor.
                   const justLocked = Date.now() - blurLockedAt.current < 500
 
                   if (touchEditing || justLocked) {
@@ -104,6 +104,25 @@ export default function Toolbar({
             {buttonStatus === 'copy'
               ? <CopyCheck size={17} className="text-emerald-400" />
               : <Copy size={17} />}
+          </button>
+
+          {/* Paste from clipboard */}
+          <button
+            onClick={pasteFromClipboard}
+            className={iconButton}
+            title={
+              buttonStatus === 'paste'
+                ? 'Pasted!'
+                : buttonStatus === 'paste-error'
+                  ? 'Paste failed'
+                  : 'Paste from clipboard'
+            }
+            aria-label="Paste from clipboard"
+          >
+            <ClipboardPaste
+              size={17}
+              className={buttonStatus === 'paste' ? 'text-emerald-400' : ''}
+            />
           </button>
 
           {/* Clear editor */}
@@ -202,8 +221,6 @@ export default function Toolbar({
           >
             <QrCode size={17} />
           </button>
-
-          {/* <div className="my-1 h-px w-6 shrink-0 bg-white/10" /> */}
 
           {/* Torch */}
           <button
