@@ -14,20 +14,22 @@ import {
 export default function DiffViewer({
   isOpen,
   onClose,
-  currentContent = ''
+  currentContent = '',
+  initialLanguage = 'javascript'
 }) {
   const [original, setOriginal] = useState('')
   const [modified, setModified] = useState('')
-  const [language, setLanguage] = useState('javascript')
+  const [language, setLanguage] = useState(initialLanguage)
   const [copied, setCopied] = useState('')
 
   useEffect(() => {
     if (isOpen) {
       setOriginal(currentContent)
       setModified(currentContent)
+      setLanguage(initialLanguage || 'plaintext')
       setCopied('')
     }
-  }, [isOpen, currentContent])
+  }, [isOpen])
 
   useEffect(() => {
     if (!isOpen) return
@@ -55,8 +57,12 @@ export default function DiffViewer({
   const pasteText = async (type) => {
     try {
       const text = await navigator.clipboard.readText()
-      if (type === 'original') setOriginal(text)
-      else setModified(text)
+
+      if (type === 'original') {
+        setOriginal(text)
+      } else {
+        setModified(text)
+      }
     } catch (error) {
       console.error('Paste failed:', error)
     }
@@ -70,6 +76,12 @@ export default function DiffViewer({
   const clearVersions = () => {
     setOriginal('')
     setModified('')
+  }
+
+  const resetVersions = () => {
+    setOriginal(currentContent)
+    setModified(currentContent)
+    setLanguage(initialLanguage || 'plaintext')
   }
 
   const languages = [
@@ -113,6 +125,7 @@ export default function DiffViewer({
           <button
             onClick={onClose}
             title="Close"
+            aria-label="Close Diff Viewer"
             className="rounded-lg p-2 text-zinc-400 transition hover:bg-white/10 hover:text-white"
           >
             <X size={19} />
@@ -169,6 +182,7 @@ export default function DiffViewer({
               <button
                 onClick={() => pasteText('original')}
                 title="Paste into Original"
+                aria-label="Paste into Original"
                 className="rounded p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
               >
                 <ClipboardPaste size={14} />
@@ -177,6 +191,7 @@ export default function DiffViewer({
               <button
                 onClick={() => copyText(original, 'original')}
                 title="Copy Original"
+                aria-label="Copy Original"
                 className="rounded p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
               >
                 {copied === 'original'
@@ -195,6 +210,7 @@ export default function DiffViewer({
               <button
                 onClick={() => pasteText('modified')}
                 title="Paste into Modified"
+                aria-label="Paste into Modified"
                 className="rounded p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
               >
                 <ClipboardPaste size={14} />
@@ -203,6 +219,7 @@ export default function DiffViewer({
               <button
                 onClick={() => copyText(modified, 'modified')}
                 title="Copy Modified"
+                aria-label="Copy Modified"
                 className="rounded p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
               >
                 {copied === 'modified'
@@ -225,6 +242,7 @@ export default function DiffViewer({
               editor.getOriginalEditor().updateOptions({
                 readOnly: false
               })
+
               editor.getModifiedEditor().updateOptions({
                 readOnly: false
               })
@@ -266,10 +284,7 @@ export default function DiffViewer({
           </div>
 
           <button
-            onClick={() => {
-              setOriginal(currentContent)
-              setModified(currentContent)
-            }}
+            onClick={resetVersions}
             className="flex items-center gap-1.5 rounded-md border border-white/10 px-3 py-2 text-xs text-zinc-300 transition hover:bg-white/10"
           >
             <RotateCcw size={13} />
