@@ -10,6 +10,7 @@ import EditorPane from './components/Editor'
 import Toolbar from './components/Toolbar'
 import Modals from './components/Modals'
 import AIChat from './components/AIChat'
+import DiffViewer from './components/DiffViewer'
 import {
   detectCodeLanguage, initializeJavaFormatter, MOBILE_QUERY, IS_TOUCH,
   applyEditMode, useIsMobile
@@ -48,6 +49,7 @@ function Room() {
   const [loading, setLoading] = useState(true)
   const [showQR, setShowQR] = useState(false)
   const [showAIChat, setShowAIChat] = useState(false)
+  const [showDiffViewer, setShowDiffViewer] = useState(false)
   const [showVersionHistory, setShowVersionHistory] = useState(false)
   const [versions, setVersions] = useState([])
   const [selectedVersion, setSelectedVersion] = useState(null)
@@ -697,7 +699,7 @@ function Room() {
     css: 'CSS',
     json: 'JSON',
     sql: 'SQL',
-    shell: 'Shell / Bash',
+    shell: 'Shell',
     yaml: 'YAML',
     markdown: 'Markdown',
     xml: 'XML',
@@ -850,6 +852,7 @@ function Room() {
           showTorchSettings={showTorchSettings}
           setReadingMode={setReadingMode}
           setShowAIChat={setShowAIChat}
+          setShowDiffViewer={setShowDiffViewer}
         />
 
         <AIChat
@@ -857,6 +860,13 @@ function Room() {
           onClose={() => setShowAIChat(false)}
           code={content}
           language={activeLanguage}
+        />
+
+        <DiffViewer
+          isOpen={showDiffViewer}
+          onClose={() => setShowDiffViewer(false)}
+          currentContent={content}
+          initialLanguage={activeLanguage}
         />
       </main>
 
