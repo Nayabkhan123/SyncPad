@@ -1,7 +1,8 @@
 
 import {
   BookOpen, Code2, Copy, CopyCheck, ClipboardPaste, Download, Hash, History, Lightbulb,
-  Lock, Pencil, QrCode, Save, Share2, SlidersHorizontal, Trash2, Sparkles
+  Lock, Pencil, QrCode, Save, Share2, SlidersHorizontal, Trash2, Sparkles,
+  GitCompareArrows
 } from 'lucide-react'
 
 export default function Toolbar({
@@ -11,7 +12,7 @@ export default function Toolbar({
   saveCurrentVersion, setShowQR, setSelectedVersion, versions,
   setShowVersionHistory, showButtonStatus, shareRoom, setTorchActive,
   torchActive, setShowTorchSettings, showTorchSettings, setReadingMode,
-  setShowAIChat
+  setShowAIChat, setShowDiffViewer
 }) {
   return (
     <>
@@ -29,6 +30,16 @@ export default function Toolbar({
             aria-label="Open AI Assistant"
           >
             <Sparkles size={17} />
+          </button>
+
+          {/* Diff Viewer */}
+          <button
+            onClick={() => setShowDiffViewer(true)}
+            className={iconButton}
+            title="Compare code"
+            aria-label="Open Diff Viewer"
+          >
+            <GitCompareArrows size={17} />
           </button>
 
           <div className="my-1 h-px w-6 shrink-0 bg-white/10" />
