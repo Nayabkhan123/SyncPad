@@ -13,6 +13,40 @@ import {
   Info
 } from 'lucide-react'
 
+const languages = [
+  'javascript',
+  'typescript',
+  'java',
+  'python',
+  'cpp',
+  'c',
+  'csharp',
+  'html',
+  'css',
+  'json',
+  'sql',
+  'xml',
+  'yaml',
+  'markdown',
+  'plaintext'
+]
+
+const normalizeLanguage = (value) => {
+  const aliases = {
+    js: 'javascript',
+    jsx: 'javascript',
+    ts: 'typescript',
+    tsx: 'typescript',
+    text: 'plaintext',
+    'plain text': 'plaintext',
+    'c++': 'cpp',
+    'c#': 'csharp'
+  }
+
+  const normalized = String(value || 'javascript').toLowerCase()
+  return aliases[normalized] || normalized
+}
+
 export default function DiffViewer({
   isOpen,
   onClose,
@@ -21,34 +55,24 @@ export default function DiffViewer({
 }) {
   const [original, setOriginal] = useState('')
   const [modified, setModified] = useState('')
-  const [language, setLanguage] = useState(initialLanguage)
+  const [language, setLanguage] = useState(() =>
+    normalizeLanguage(initialLanguage)
+  )
+
   const [feedback, setFeedback] = useState(null)
-  const [isAnimating, setIsAnimating] = useState(false)
+  const [copyFeedback, setCopyFeedback] = useState({
+    original: '',
+    modified: ''
+  })
 
   const diffEditorRef = useRef(null)
   const originalEditorRef = useRef(null)
   const modifiedEditorRef = useRef(null)
+
   const feedbackTimer = useRef(null)
+  const copyTimers = useRef({})
 
-  const languages = [
-    'javascript',
-    'typescript',
-    'java',
-    'python',
-    'cpp',
-    'c',
-    'csharp',
-    'html',
-    'css',
-    'json',
-    'sql',
-    'xml',
-    'yaml',
-    'markdown',
-    'plaintext'
-  ]
-
-  // Show animated feedback.
+  // General feedback message.
   const showFeedback = (message, type = 'success') => {
     setFeedback({ message, type })
 
@@ -59,6 +83,25 @@ export default function DiffViewer({
     feedbackTimer.current = setTimeout(() => {
       setFeedback(null)
     }, 2800)
+  }
+
+  // Copy feedback appears beside the relevant editor.
+  const showCopyFeedback = (side, message, type = 'success') => {
+    setCopyFeedback((previous) => ({
+      ...previous,
+      [side]: { message, type }
+    }))
+
+    if (copyTimers.current[side]) {
+      clearTimeout(copyTimers.current[side])
+    }
+
+    copyTimers.current[side] = setTimeout(() => {
+      setCopyFeedback((previous) => ({
+        ...previous,
+        [side]: ''
+      }))
+    }, 2400)
   }
 
   // Update Monaco and React state together.
@@ -79,18 +122,24 @@ export default function DiffViewer({
     }
   }
 
-  // Initialize when the modal opens.
+  // Initialize editors when the modal opens.
   useEffect(() => {
     if (!isOpen) return
 
-    setIsAnimating(true)
-    setOriginal(currentContent || '')
-    setModified(currentContent || '')
-    setLanguage(initialLanguage || 'plaintext')
-    setFeedback(null)
-  }, [isOpen])
+    const content = currentContent || ''
 
-  // Keyboard Escape and cleanup.
+    setOriginal(content)
+    setModified(content)
+    setLanguage(normalizeLanguage(initialLanguage))
+    setFeedback(null)
+
+    setCopyFeedback({
+      original: '',
+      modified: ''
+    })
+  }, [isOpen, currentContent, initialLanguage])
+
+  // Keyboard Escape.
   useEffect(() => {
     if (!isOpen) return
 
@@ -105,17 +154,20 @@ export default function DiffViewer({
     }
   }, [isOpen, onClose])
 
+  // Cleanup timers.
   useEffect(() => {
     return () => {
       if (feedbackTimer.current) {
         clearTimeout(feedbackTimer.current)
       }
+
+      Object.values(copyTimers.current).forEach(clearTimeout)
     }
   }, [])
 
   if (!isOpen) return null
 
-  // Read the latest text directly from Monaco.
+  // Get latest value directly from Monaco.
   const getEditorValue = (side) => {
     const editor =
       side === 'original'
@@ -127,9 +179,10 @@ export default function DiffViewer({
     return side === 'original' ? original : modified
   }
 
-  // Fallback for browsers where Clipboard API is unavailable.
+  // Fallback copy method.
   const fallbackCopy = (text) => {
     const textarea = document.createElement('textarea')
+
     textarea.value = text
     textarea.style.position = 'fixed'
     textarea.style.opacity = '0'
@@ -139,16 +192,18 @@ export default function DiffViewer({
     textarea.select()
 
     const successful = document.execCommand('copy')
+
     document.body.removeChild(textarea)
 
     return successful
   }
 
+  // Copy selected editor.
   const copyText = async (side) => {
     const text = getEditorValue(side)
 
     if (!text) {
-      showFeedback('Nothing to copy in this editor.', 'info')
+      showCopyFeedback(side, 'Nothing to copy', 'info')
       return
     }
 
@@ -158,31 +213,31 @@ export default function DiffViewer({
       } else {
         const copied = fallbackCopy(text)
 
-        if (!copied) throw new Error('Copy command failed')
+        if (!copied) throw new Error('Copy failed')
       }
 
-      showFeedback(
-        `${side === 'original' ? 'Original' : 'Modified'} code copied!`
-      )
+      showCopyFeedback(side, 'Copied!')
     } catch (error) {
       console.error('Clipboard copy failed:', error)
 
       try {
         if (fallbackCopy(text)) {
-          showFeedback('Code copied successfully!')
+          showCopyFeedback(side, 'Copied!')
           return
         }
       } catch (fallbackError) {
         console.error('Fallback copy failed:', fallbackError)
       }
 
-      showFeedback(
-        'Copy blocked by browser. Check clipboard permissions.',
+      showCopyFeedback(
+        side,
+        'Copy failed. Check permissions.',
         'error'
       )
     }
   }
 
+  // Paste into selected editor.
   const pasteText = async (side) => {
     try {
       if (!navigator.clipboard?.readText) {
@@ -197,6 +252,7 @@ export default function DiffViewer({
       }
 
       updateEditor(side, text)
+
       showFeedback(
         `Pasted into ${side === 'original' ? 'Original' : 'Modified'}!`
       )
@@ -211,12 +267,13 @@ export default function DiffViewer({
       editor?.focus()
 
       showFeedback(
-        'Paste access blocked. Allow clipboard permission or use Ctrl + V in the editor.',
+        'Paste blocked. Allow clipboard permission or use Ctrl + V in the editor.',
         'error'
       )
     }
   }
 
+  // Swap both versions.
   const swapVersions = () => {
     const oldOriginal = getEditorValue('original')
     const oldModified = getEditorValue('modified')
@@ -227,6 +284,7 @@ export default function DiffViewer({
     showFeedback('Versions swapped successfully!')
   }
 
+  // Clear both editors.
   const clearVersions = () => {
     updateEditor('original', '')
     updateEditor('modified', '')
@@ -234,14 +292,18 @@ export default function DiffViewer({
     showFeedback('Both editors cleared.')
   }
 
+  // Reset to current SyncPad content.
   const resetVersions = () => {
-    updateEditor('original', currentContent || '')
-    updateEditor('modified', currentContent || '')
-    setLanguage(initialLanguage || 'plaintext')
+    const content = currentContent || ''
 
-    showFeedback('Editors reset to the current SyncPad content.')
+    updateEditor('original', content)
+    updateEditor('modified', content)
+    setLanguage(normalizeLanguage(initialLanguage))
+
+    showFeedback('Editors reset to current SyncPad content.')
   }
 
+  // Monaco editor initialization.
   const handleEditorMount = (editor) => {
     diffEditorRef.current = editor
 
@@ -254,26 +316,13 @@ export default function DiffViewer({
     originalEditor.updateOptions({ readOnly: false })
     modifiedEditor.updateOptions({ readOnly: false })
 
-    // Keep Original state updated when the user types.
     originalEditor.onDidChangeModelContent(() => {
       setOriginal(originalEditor.getValue())
     })
 
-    // Keep Modified state updated when the user types.
     modifiedEditor.onDidChangeModelContent(() => {
       setModified(modifiedEditor.getValue())
     })
-  }
-
-  const closeModal = () => {
-    setIsAnimating(false)
-    onClose()
-  }
-
-  const feedbackStyles = {
-    success: 'text-emerald-400',
-    error: 'text-red-400',
-    info: 'text-blue-400'
   }
 
   const ActionButton = ({
@@ -297,6 +346,42 @@ export default function DiffViewer({
     </button>
   )
 
+  const CopyStatus = ({ side }) => {
+    const status = copyFeedback[side]
+
+    if (!status) return null
+
+    const statusType =
+      typeof status === 'string' ? 'success' : status.type
+
+    const message =
+      typeof status === 'string' ? status : status.message
+
+    return (
+      <span
+        key={message}
+        className={`diff-toast inline-flex items-center gap-1 text-[10px] ${
+          statusType === 'error'
+            ? 'text-red-400'
+            : statusType === 'info'
+              ? 'text-blue-400'
+              : 'text-emerald-400'
+        }`}
+        role="status"
+      >
+        {statusType === 'error' ? (
+          <AlertCircle size={11} />
+        ) : statusType === 'info' ? (
+          <Info size={11} />
+        ) : (
+          <Check size={11} />
+        )}
+
+        {message}
+      </span>
+    )
+  }
+
   return (
     <>
       <style>{`
@@ -308,7 +393,7 @@ export default function DiffViewer({
         @keyframes diffModalIn {
           from {
             opacity: 0;
-            transform: translateY(18px) scale(0.98);
+            transform: translateY(18px) scale(.98);
           }
           to {
             opacity: 1;
@@ -343,7 +428,7 @@ export default function DiffViewer({
       <div
         className="diff-backdrop fixed inset-0 z-[110] flex items-center justify-center bg-black/80 p-2 backdrop-blur-sm sm:p-5"
         onMouseDown={(event) => {
-          if (event.target === event.currentTarget) closeModal()
+          if (event.target === event.currentTarget) onClose()
         }}
       >
         <section
@@ -358,6 +443,7 @@ export default function DiffViewer({
               <h2 className="text-sm font-semibold text-zinc-100 sm:text-base">
                 Code Diff Viewer
               </h2>
+
               <p className="mt-0.5 text-[11px] text-zinc-500">
                 Compare and edit two versions of your code
               </p>
@@ -365,7 +451,7 @@ export default function DiffViewer({
 
             <button
               type="button"
-              onClick={closeModal}
+              onClick={onClose}
               title="Close"
               aria-label="Close Diff Viewer"
               className="rounded-lg p-2 text-zinc-400 transition-all duration-200 hover:rotate-90 hover:bg-white/10 hover:text-white"
@@ -377,11 +463,19 @@ export default function DiffViewer({
           {/* Toolbar */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-3 py-2 sm:px-5">
             <div className="flex items-center gap-2">
-              <span className="text-xs text-zinc-500">Language</span>
+              <span className="text-xs text-zinc-500">
+                Language
+              </span>
 
               <select
                 value={language}
-                onChange={(event) => setLanguage(event.target.value)}
+                onChange={(event) => {
+                  setLanguage(event.target.value)
+                  showFeedback(
+                    `Language changed to ${event.target.value.toUpperCase()}`,
+                    'info'
+                  )
+                }}
                 className="rounded-md border border-white/10 bg-[#18181b] px-2 py-1.5 text-xs text-zinc-200 outline-none focus:border-violet-500"
               >
                 {languages.map((item) => (
@@ -393,7 +487,10 @@ export default function DiffViewer({
             </div>
 
             <div className="flex items-center gap-1">
-              <ActionButton onClick={swapVersions} title="Swap versions">
+              <ActionButton
+                onClick={swapVersions}
+                title="Swap versions"
+              >
                 <ArrowLeftRight size={14} />
                 <span className="hidden sm:inline">Swap</span>
               </ActionButton>
@@ -411,12 +508,15 @@ export default function DiffViewer({
 
           {/* Editor labels and actions */}
           <div className="grid shrink-0 grid-cols-2 border-b border-white/[0.08]">
-            <div className="flex min-w-0 items-center justify-between gap-2 border-r border-white/[0.08] px-3 py-2 sm:px-5">
+            {/* Original */}
+            <div className="flex min-w-0 items-center justify-between gap-1 border-r border-white/[0.08] px-2 py-2 sm:px-5">
               <span className="truncate text-xs font-medium text-red-300">
                 Original
               </span>
 
               <div className="flex shrink-0 items-center gap-1">
+                <CopyStatus side="original" />
+
                 <ActionButton
                   onClick={() => pasteText('original')}
                   title="Paste into Original"
@@ -433,12 +533,15 @@ export default function DiffViewer({
               </div>
             </div>
 
-            <div className="flex min-w-0 items-center justify-between gap-2 px-3 py-2 sm:px-5">
+            {/* Modified */}
+            <div className="flex min-w-0 items-center justify-between gap-1 px-2 py-2 sm:px-5">
               <span className="truncate text-xs font-medium text-emerald-300">
                 Modified
               </span>
 
               <div className="flex shrink-0 items-center gap-1">
+                <CopyStatus side="modified" />
+
                 <ActionButton
                   onClick={() => pasteText('modified')}
                   title="Paste into Modified"
@@ -474,17 +577,20 @@ export default function DiffViewer({
                 fontSize: 13,
                 lineNumbers: 'on',
                 scrollBeyondLastLine: false,
-                wordWrap: 'on',
+                wordWrap: 'off',
+                diffWordWrap: 'off',
                 renderIndicators: true,
                 ignoreTrimWhitespace: false,
-                diffWordWrap: 'on',
                 padding: {
                   top: 12,
                   bottom: 12
                 },
                 scrollbar: {
-                  verticalScrollbarSize: 8,
-                  horizontalScrollbarSize: 8
+                  vertical: 'auto',
+                  horizontal: 'visible',
+                  verticalScrollbarSize: 10,
+                  horizontalScrollbarSize: 12,
+                  alwaysConsumeMouseWheel: false
                 }
               }}
             />
@@ -500,13 +606,25 @@ export default function DiffViewer({
               {feedback ? (
                 <div
                   key={feedback.message}
-                  className={`diff-toast flex min-w-0 items-center gap-2 ${feedbackStyles[feedback.type]}`}
+                  className={`diff-toast flex min-w-0 items-center gap-2 ${
+                    feedback.type === 'error'
+                      ? 'text-red-400'
+                      : feedback.type === 'info'
+                        ? 'text-blue-400'
+                        : 'text-emerald-400'
+                  }`}
                 >
-                  {feedback.type === 'success' && <Check size={14} />}
-                  {feedback.type === 'error' && <AlertCircle size={14} />}
-                  {feedback.type === 'info' && <Info size={14} />}
+                  {feedback.type === 'error' ? (
+                    <AlertCircle size={14} />
+                  ) : feedback.type === 'info' ? (
+                    <Info size={14} />
+                  ) : (
+                    <Check size={14} />
+                  )}
 
-                  <span className="truncate">{feedback.message}</span>
+                  <span className="truncate">
+                    {feedback.message}
+                  </span>
                 </div>
               ) : (
                 <span className="text-zinc-500">
