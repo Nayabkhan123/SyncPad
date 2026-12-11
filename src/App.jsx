@@ -747,7 +747,7 @@ function Room() {
 
 
       {/* Compact language bar */}
-      {!readingMode && (
+      {!readingMode && !showDiffViewer && (
         <section className="z-10 flex h-12 shrink-0 items-center gap-2 border-b border-white/[0.07] bg-[#0d0d10] px-4">
           <label htmlFor="language-select" className="text-xs text-zinc-500">
             Language
@@ -807,53 +807,65 @@ function Room() {
         </section>
       )}
 
-      {/* Editor and right-side icon toolbar */}
-      <main className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-[#09090b]">
-        <EditorPane
-          loading={loading}
-          activeLanguage={activeLanguage}
-          content={content}
-          setContent={setContent}
-          handleEditorMount={handleEditorMount}
-          editorReadOnly={editorReadOnly}
-          editorFontSize={editorFontSize}
-          editorLineHeight={editorLineHeight}
-          editorWordWrap={editorWordWrap}
-          isMobile={isMobile}
-          showLineNumbers={showLineNumbers}
-        />
 
-        <Toolbar
-          readingMode={readingMode}
-          IS_TOUCH={IS_TOUCH}
-          iconButton={iconButton}
-          blurLockedAt={blurLockedAt}
-          touchEditing={touchEditing}
-          lockTouchEditing={lockTouchEditing}
-          enableTouchEditing={enableTouchEditing}
-          setShowLineNumbers={setShowLineNumbers}
-          showLineNumbers={showLineNumbers}
-          formatCode={formatCode}
-          buttonStatus={buttonStatus}
-          copyAll={copyAll}
-          pasteFromClipboard={pasteFromClipboard}
-          clearContent={clearContent}
-          downloadText={downloadText}
-          saveCurrentVersion={saveCurrentVersion}
-          setShowQR={setShowQR}
-          setSelectedVersion={setSelectedVersion}
-          versions={versions}
-          setShowVersionHistory={setShowVersionHistory}
-          showButtonStatus={showButtonStatus}
-          shareRoom={shareRoom}
-          setTorchActive={setTorchActive}
-          torchActive={torchActive}
-          setShowTorchSettings={setShowTorchSettings}
-          showTorchSettings={showTorchSettings}
-          setReadingMode={setReadingMode}
-          setShowAIChat={setShowAIChat}
-          setShowDiffViewer={setShowDiffViewer}
-        />
+      {/* Editor and comparison area */}
+      <main className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-[#09090b]">
+
+        {showDiffViewer ? (
+          <DiffViewer
+            onClose={() => setShowDiffViewer(false)}
+            currentContent={content}
+            initialLanguage={activeLanguage}
+          />
+        ) : (
+          <>
+            <EditorPane
+              loading={loading}
+              activeLanguage={activeLanguage}
+              content={content}
+              setContent={setContent}
+              handleEditorMount={handleEditorMount}
+              editorReadOnly={editorReadOnly}
+              editorFontSize={editorFontSize}
+              editorLineHeight={editorLineHeight}
+              editorWordWrap={editorWordWrap}
+              isMobile={isMobile}
+              showLineNumbers={showLineNumbers}
+            />
+
+            <Toolbar
+              readingMode={readingMode}
+              IS_TOUCH={IS_TOUCH}
+              iconButton={iconButton}
+              blurLockedAt={blurLockedAt}
+              touchEditing={touchEditing}
+              lockTouchEditing={lockTouchEditing}
+              enableTouchEditing={enableTouchEditing}
+              setShowLineNumbers={setShowLineNumbers}
+              showLineNumbers={showLineNumbers}
+              formatCode={formatCode}
+              buttonStatus={buttonStatus}
+              copyAll={copyAll}
+              pasteFromClipboard={pasteFromClipboard}
+              clearContent={clearContent}
+              downloadText={downloadText}
+              saveCurrentVersion={saveCurrentVersion}
+              setShowQR={setShowQR}
+              setSelectedVersion={setSelectedVersion}
+              versions={versions}
+              setShowVersionHistory={setShowVersionHistory}
+              showButtonStatus={showButtonStatus}
+              shareRoom={shareRoom}
+              setTorchActive={setTorchActive}
+              torchActive={torchActive}
+              setShowTorchSettings={setShowTorchSettings}
+              showTorchSettings={showTorchSettings}
+              setReadingMode={setReadingMode}
+              setShowAIChat={setShowAIChat}
+              setShowDiffViewer={setShowDiffViewer}
+            />
+          </>
+        )}
 
         <AIChat
           isOpen={showAIChat}
@@ -862,12 +874,6 @@ function Room() {
           language={activeLanguage}
         />
 
-        <DiffViewer
-          isOpen={showDiffViewer}
-          onClose={() => setShowDiffViewer(false)}
-          currentContent={content}
-          initialLanguage={activeLanguage}
-        />
       </main>
 
 
