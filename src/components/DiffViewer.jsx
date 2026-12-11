@@ -40,7 +40,7 @@ export default function DiffViewer({
   currentContent = '',
   initialLanguage = 'javascript'
 }) {
-  // These states are independent of the main SyncPad editor.
+  // Independent from the main SyncPad editor.
   const [original, setOriginal] = useState(() => currentContent || '')
   const [modified, setModified] = useState(() => currentContent || '')
   const [language, setLanguage] = useState(() =>
@@ -307,7 +307,7 @@ export default function DiffViewer({
 
   return (
     <section
-      className="diff-page absolute inset-0 z-30 flex min-h-0 min-w-0 flex-col overflow-hidden bg-[#0d0d10]"
+      className="diff-page relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#0d0d10]"
       aria-label="Code comparison"
     >
       <style>{`
