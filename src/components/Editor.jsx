@@ -27,7 +27,7 @@ export default function EditorPane({
                 minimap: { enabled: false },
                 fontSize: editorFontSize,
                 lineHeight: editorLineHeight,
-                wordWrap: editorWordWrap,
+                wordWrap: off,
                 automaticLayout: true,
                 scrollBeyondLastLine: false,
                 padding: { top: 18 },
